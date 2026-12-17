@@ -12,7 +12,7 @@ namespace Vostok.ZooKeeper.Client.Helpers
 
         public static IDisposable Register(ILog log) => registry.Register(log);
 
-        private static void InjectLogging(ILogConsumerWithFilter consumer)
+        private static void InjectLogging(ZooKeeperLogRegistry consumer)
         {
             ZooKeeperNetExClient.LogToFile = false;
             ZooKeeperNetExClient.LogToTrace = false;
