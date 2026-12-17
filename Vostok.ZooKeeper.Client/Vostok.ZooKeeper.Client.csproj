@@ -51,11 +51,11 @@
     </Reference>
     <Reference Include="Vostok.ZooKeeperNetEx">
       <HintPath>..\..\vostok.zookeeper.netex.fixed.compiled\src\Vostok.ZooKeeperNetEx\bin\Release\$(ReferencesFramework)\Vostok.ZooKeeperNetEx.dll</HintPath>
-      <PrivateAssets>compile</PrivateAssets>
+      <PrivateAssets>all</PrivateAssets>
     </Reference>
     <Reference Include="Vostok.ZooKeeperNetEx.Recipes">
       <HintPath>..\..\vostok.zookeeper.netex.fixed.compiled\src\Vostok.ZooKeeperNetEx.Recipes\bin\Release\$(ReferencesFramework)\Vostok.ZooKeeperNetEx.Recipes.dll</HintPath>
-      <PrivateAssets>compile</PrivateAssets>
+      <PrivateAssets>all</PrivateAssets>
     </Reference>
   </ItemGroup>
   <Target Name="RepackAssemblies" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' And '$(TargetFramework)' != ''">
