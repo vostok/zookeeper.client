@@ -18,6 +18,7 @@ namespace Vostok.ZooKeeper.Client.Holder
     internal class ClientHolder : IDisposable
     {
         private readonly ILog log;
+        private readonly IDisposable logRegistration;
         private readonly ZooKeeperClientSettings settings;
         private readonly AtomicBoolean isDisposed = false;
         private readonly SuspendedManager suspendedManager;
@@ -37,7 +38,7 @@ namespace Vostok.ZooKeeper.Client.Holder
             suspendedManager = new SuspendedManager(settings.Timeout, settings.Timeout.Multiply(settings.MaximumConnectPeriodMultiplier), -3);
             authenticationInfos = new HashSet<AuthenticationInfo>(AuthenticationInfoComparer.Instance);
 
-            ZooKeeperLogInjector.Register(this, this.log);
+            logRegistration = ZooKeeperLogInjector.Register(this.log);
         }
 
         public CachingObservable<ConnectionState> OnConnectionStateChanged { get; } = new CachingObservable<ConnectionState>(ConnectionState.Disconnected);
@@ -90,15 +91,20 @@ namespace Vostok.ZooKeeper.Client.Holder
         {
             if (isDisposed.TrySetTrue())
             {
-                var oldState = Interlocked.Exchange(ref state, null);
+                try
+                {
+                    var oldState = Interlocked.Exchange(ref state, null);
 
-                SendOnConnectionStateChanged(true);
+                    SendOnConnectionStateChanged(true);
 
-                oldState.NextState.TrySetResult(null);
+                    oldState.NextState.TrySetResult(null);
 
-                oldState.Dispose();
-
-                ZooKeeperLogInjector.Unregister(this);
+                    oldState.Dispose();
+                }
+                finally
+                {
+                    logRegistration.Dispose();
+                }
             }
         }
 

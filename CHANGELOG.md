@@ -1,3 +1,16 @@
+## 0.1.16 (17-12-2026):
+
+- Avoid disabled ZooKeeper diagnostic formatting by checking the current owner's effective
+  `ILog` level before packet/object formatting. Requires the ZooKeeperNetEx logging optimization.
+- Fix concurrent registration/disposal of the global ZooKeeper log consumer. Low-level logs
+  go to the first live client's log. Disposing that owner now transfers ownership to the oldest
+  remaining client; previously its consumer stayed installed until a new client was created.
+  With no live clients, forwarding stops.
+- `LoggingLevel` still sets the client log's minimum at construction. Changes to the supplied
+  log's effective level are respected without caching.
+- Add logging regression tests and an explicit allocation benchmark to the existing test project.
+  Include .NET 8 in the test targets.
+
 ## 0.1.15 (16-12-2024): 
 
 Bump NuGet deps versions
