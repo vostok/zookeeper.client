@@ -14,7 +14,7 @@ namespace Vostok.ZooKeeper.Client.Helpers
         private readonly Action<ZooKeeperLogRegistry> initialize;
         private volatile ZooKeeperLogConsumer owner;
 
-        public ZooKeeperLogRegistry(Action<ILogConsumerWithFilter> initialize = null)
+        public ZooKeeperLogRegistry(Action<ZooKeeperLogRegistry> initialize = null)
         {
             this.initialize = initialize;
         }
