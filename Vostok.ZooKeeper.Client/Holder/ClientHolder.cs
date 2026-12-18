@@ -91,19 +91,17 @@ namespace Vostok.ZooKeeper.Client.Holder
         {
             if (isDisposed.TrySetTrue())
             {
-                try
+                using (logRegistration)
+                using (var oldState = Interlocked.Exchange(ref state, null))
                 {
-                    var oldState = Interlocked.Exchange(ref state, null);
-
-                    SendOnConnectionStateChanged(true);
-
-                    oldState.NextState.TrySetResult(null);
-
-                    oldState.Dispose();
-                }
-                finally
-                {
-                    logRegistration.Dispose();
+                    try
+                    {
+                        SendOnConnectionStateChanged(true);
+                    }
+                    finally
+                    {
+                        oldState.NextState.TrySetResult(null);
+                    }
                 }
             }
         }
