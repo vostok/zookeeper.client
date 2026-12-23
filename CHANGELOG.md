@@ -1,3 +1,6 @@
+## 0.1.18 (23-12-2026):
+Just bump version to use new CI
+
 ## 0.1.16 (17-12-2026):
 
 - Avoid disabled ZooKeeper diagnostic formatting by checking the current owner's effective
