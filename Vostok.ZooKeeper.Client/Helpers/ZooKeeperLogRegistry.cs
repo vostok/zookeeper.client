@@ -19,6 +19,7 @@ namespace Vostok.ZooKeeper.Client.Helpers
             this.initialize = initialize;
         }
 
+        // The latest live registration owns the global logger; disposal restores the previous one.
         // The global logger keeps this registry installed. Only registration and disposal
         // take a lock; level checks and delivery read a single published owner.
         public bool IsEnabled(TraceLevel severity) => owner?.IsEnabled(severity) ?? false;
@@ -35,7 +36,7 @@ namespace Vostok.ZooKeeper.Client.Helpers
                     initialize?.Invoke(this);
 
                 registration.Node = registrations.AddLast(registration);
-                owner = registrations.First!.Value.Consumer;
+                owner = registration.Consumer;
             }
             return registration;
         }
@@ -61,7 +62,7 @@ namespace Vostok.ZooKeeper.Client.Helpers
 
                     registry.registrations.Remove(Node);
                     Node = null;
-                    registry.owner = registry.registrations.First?.Value.Consumer;
+                    registry.owner = registry.registrations.Last?.Value.Consumer;
                 }
             }
         }

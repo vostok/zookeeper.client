@@ -12,9 +12,11 @@ an underlying `ILog`'s effective level are checked dynamically. Changing the set
 after construction does not update that minimum.
 
 ZooKeeperNetEx diagnostics use a global logger: all connections' low-level messages go to the
-first live client's wrapped `ILog`, regardless of which connection produced them. Disposing
-that client transfers ownership to the oldest remaining client. A message already in flight
-may finish in the previous destination or be filtered by the new owner.
+most recently registered live client's wrapped `ILog`, regardless of which connection produced
+them. Disposing that client restores ownership to the most recently registered remaining
+client. A message already in flight may finish in the previous destination or be filtered by
+the new owner. Both the effective level and destination for all connections' low-level logs
+follow the owner. Each client's own log routing is unaffected.
 
 See [the test instructions](Vostok.ZooKeeper.Client.Tests/README.md) for logging regression tests
 and the manual allocation benchmark.

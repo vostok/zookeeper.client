@@ -126,40 +126,74 @@ namespace Vostok.ZooKeeper.Client.Tests
                 using (secondRegistration.GetAwaiter().GetResult())
                 {
                     Assert.That(initialized, Is.EqualTo(1));
-                    Assert.That(localRegistry.IsEnabled(TraceLevel.Verbose), Is.False);
-                    localRegistry.Log(TraceLevel.Info, "source", "first owner", null);
-                    Assert.That(first.Events.Count, Is.EqualTo(1));
-                    Assert.That(second.Events, Is.Empty);
+                    Assert.That(localRegistry.IsEnabled(TraceLevel.Verbose), Is.True);
+                    localRegistry.Log(TraceLevel.Info, "source", "latest owner", null);
+                    Assert.That(first.Events, Is.Empty);
+                    Assert.That(second.Events.Count, Is.EqualTo(1));
                 }
             }
         }
 
         [Test]
-        public void Current_owner_controls_level_and_routing_and_next_live_client_takes_over()
+        public void Latest_registration_controls_level_and_routing_and_disposal_restores_previous_owner()
         {
             var first = new RecordingLog();
             var second = new RecordingLog();
             var third = new RecordingLog();
             var firstOwner = Register(first.WithMinimumLevel(LogLevel.Info));
-            var secondOwner = Register(second.WithMinimumLevel(LogLevel.Debug));
-            var thirdOwner = Register(third.WithMinimumLevel(LogLevel.Error));
-            Consumer.Log(TraceLevel.Verbose, "source", "debug", null);
-            Consumer.Log(TraceLevel.Info, "source", "first", null);
-            Assert.That(first.Events.Count, Is.EqualTo(1));
-            Assert.That(second.Events, Is.Empty);
-            thirdOwner.Dispose(); // Disposing a non-owner must not change anything.
             Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.False);
-            firstOwner.Dispose();
-            Consumer.Log(TraceLevel.Verbose, "source", "debug", null);
-            Assert.That(second.Events.Count, Is.EqualTo(1));
-            firstOwner.Dispose(); // An obsolete/double Dispose must not clear the new owner.
+            var secondOwner = Register(second.WithMinimumLevel(LogLevel.Debug));
             Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.True);
+            Consumer.Log(TraceLevel.Verbose, "source", "second", null);
+            Assert.That(second.Events.Single().MessageTemplate, Is.EqualTo("second"));
+            Assert.That(first.Events, Is.Empty);
+
+            var thirdOwner = Register(third.WithMinimumLevel(LogLevel.Error));
+            Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.False);
+            Assert.That(Consumer.IsEnabled(TraceLevel.Info), Is.False);
+            Consumer.Log(TraceLevel.Info, "source", "filtered", null);
+            Consumer.Log(TraceLevel.Error, "source", "third", null);
+            Assert.That(third.Events.Single().MessageTemplate, Is.EqualTo("third"));
+
+            thirdOwner.Dispose();
+            Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.True);
+            Consumer.Log(TraceLevel.Verbose, "source", "second restored", null);
+            Assert.That(second.Events.Last().MessageTemplate, Is.EqualTo("second restored"));
+            thirdOwner.Dispose(); // Double disposal must not remove the restored owner.
+            Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.True);
+
             secondOwner.Dispose();
             Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.False);
+            Consumer.Log(TraceLevel.Info, "source", "first restored", null);
+            Assert.That(first.Events.Single().MessageTemplate, Is.EqualTo("first restored"));
+            firstOwner.Dispose();
+            Assert.That(Consumer.IsEnabled(TraceLevel.Info), Is.False);
+
             var fourth = new RecordingLog();
             Register(fourth);
             Consumer.Log(TraceLevel.Verbose, "source", "fourth", null);
             Assert.That(fourth.Events.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Disposing_middle_registration_does_not_change_owner_or_restore_disposed_log()
+        {
+            var first = new RecordingLog();
+            var middle = new RecordingLog();
+            var latest = new RecordingLog();
+            Register(first.WithMinimumLevel(LogLevel.Info));
+            var middleOwner = Register(middle.WithMinimumLevel(LogLevel.Error));
+            var latestOwner = Register(latest.WithMinimumLevel(LogLevel.Debug));
+            middleOwner.Dispose();
+            Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.True);
+            Consumer.Log(TraceLevel.Verbose, "source", "latest", null);
+            Assert.That(latest.Events.Count, Is.EqualTo(1));
+            latestOwner.Dispose();
+            Assert.That(Consumer.IsEnabled(TraceLevel.Info), Is.True);
+            Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.False);
+            Consumer.Log(TraceLevel.Info, "source", "first restored", null);
+            Assert.That(first.Events.Count, Is.EqualTo(1));
+            Assert.That(middle.Events, Is.Empty);
         }
 
         [Test]
@@ -182,19 +216,22 @@ namespace Vostok.ZooKeeper.Client.Tests
         [Test]
         public void Concurrent_register_and_dispose_leave_a_live_owner_and_no_stale_owner()
         {
-            // Force registration/disposal to overlap. A permanent first owner also verifies
-            // that competing registrations cannot overwrite it (the old CAS/install race).
+            // Temporary owners overlap and may finish in any order. Each message must
+            // reach one live destination, and the original owner must be restored afterward.
             var first = new RecordingLog();
             var firstOwner = Register(first.WithMinimumLevel(LogLevel.Info));
-            Parallel.For(0, 1000, i =>
+            var temporary = Enumerable.Range(0, 1000).Select(_ => new RecordingLog()).ToArray();
+            Parallel.For(0, temporary.Length, i =>
             {
-                using (registry.Register(new RecordingLog()))
+                using (registry.Register(temporary[i].WithMinimumLevel(LogLevel.Info)))
                 {
                     Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.False);
                     Consumer.Log(TraceLevel.Info, "source", "owned", null);
                 }
             });
-            Assert.That(first.Events.Count, Is.EqualTo(1000));
+            Assert.That(first.Events.Count + temporary.Sum(log => log.Events.Count), Is.EqualTo(1000));
+            Consumer.Log(TraceLevel.Info, "source", "original restored", null);
+            Assert.That(first.Events.Last().MessageTemplate, Is.EqualTo("original restored"));
             firstOwner.Dispose();
             for (var iteration = 0; iteration < 50; iteration++)
             {
@@ -215,21 +252,22 @@ namespace Vostok.ZooKeeper.Client.Tests
         }
 
         [Test]
-        public void Concurrent_double_dispose_does_not_remove_the_successor()
+        public void Concurrent_double_dispose_of_latest_owner_restores_previous_owner_once()
         {
+            var previous = new RecordingLog();
+            Register(previous);
             var owner = Register(new RecordingLog().WithMinimumLevel(LogLevel.Info));
-            var successor = new RecordingLog();
-            Register(successor);
             using (var barrier = new Barrier(2))
                 Parallel.Invoke(
                     () => { barrier.SignalAndWait(); owner.Dispose(); },
                     () => { barrier.SignalAndWait(); owner.Dispose(); });
-            Consumer.Log(TraceLevel.Verbose, "source", "successor", null);
-            Assert.That(successor.Events.Count, Is.EqualTo(1));
+            Assert.That(Consumer.IsEnabled(TraceLevel.Verbose), Is.True);
+            Consumer.Log(TraceLevel.Verbose, "source", "previous restored", null);
+            Assert.That(previous.Events.Single().MessageTemplate, Is.EqualTo("previous restored"));
         }
 
         [Test]
-        public void Simultaneous_first_registrations_publish_one_consistent_owner()
+        public void Simultaneous_registrations_publish_one_consistent_owner()
         {
             for (var iteration = 0; iteration < 50; iteration++)
             {
@@ -270,15 +308,17 @@ namespace Vostok.ZooKeeper.Client.Tests
         [Test]
         public void Logging_can_overlap_owner_handoff_without_deadlock_or_stale_final_state()
         {
-            var firstOwner = Register(new RecordingLog());
+            var first = new RecordingLog();
+            Register(first);
             var second = new RecordingLog();
-            Register(second);
+            var secondOwner = Register(second);
             using (var barrier = new Barrier(2))
                 Parallel.Invoke(
                     () => { barrier.SignalAndWait(); for (var i = 0; i < 1000; i++) Consumer.Log(TraceLevel.Verbose, "source", "in flight", null); },
-                    () => { barrier.SignalAndWait(); firstOwner.Dispose(); });
+                    () => { barrier.SignalAndWait(); secondOwner.Dispose(); });
             Consumer.Log(TraceLevel.Verbose, "source", "after handoff", null);
-            Assert.That(second.Events.Last().MessageTemplate, Is.EqualTo("after handoff"));
+            Assert.That(first.Events.Last().MessageTemplate, Is.EqualTo("after handoff"));
+            Assert.That(first.Events.Count + second.Events.Count, Is.EqualTo(1001));
         }
 
         internal sealed class RecordingLog : ILog
